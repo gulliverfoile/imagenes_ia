@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plugin Geometría MVP</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            max-width: 1200px;
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .panel {
+            background: #1e293b;
+            border-radius: 12px;
+            padding: 16px;
+            border: 1px solid #334155;
+        }
+        .panel h3 {
+            margin-top: 0;
+            color: #94a3b8;
+        }
+        canvas {
+            width: 100%;
+            aspect-ratio: 4/3;
+            background: #0f172a;
+            border-radius: 8px;
+            border: 1px solid #334155;
+            cursor: crosshair;
+        }
+        textarea {
+            width: 100%;
+            height: 200px;
+            background: #0f172a;
+            color: #e2e8f0;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            resize: vertical;
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin: 10px 0;
+        }
+        .btn {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: 0.2s;
+        }
+        .btn:hover { opacity: 0.8; }
+        .btn.secondary { background: #334155; }
+        .btn.success { background: #10b981; }
+        .btn.warning { background: #f59e0b; }
+        .file-input { display: none; }
+        .json-output {
+            background: #0f172a;
+            padding: 8px;
+            border-radius: 8px;
+            max-height: 300px;
+            overflow-y: auto;
+            font-size: 0.8rem;
+            white-space: pre-wrap;
+            border: 1px solid #334155;
+        }
+        .flex-row {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🧠 Plugin Geometría Bidireccional (MVP)</h1>
+
+    <div class="container">
+
+        <!-- Panel izquierdo: entrada y análisis -->
+        <div class="panel">
+            <h3>📥 Análisis (Imagen → JSON)</h3>
+            <div class="btn-group">
+                <button class="btn" id="loadImageBtn">📂 Cargar imagen</button>
+                <button class="btn secondary" id="analyzeBtn">🔍 Analizar</button>
+                <button class="btn warning" id="clearCanvasBtn">🗑️ Limpiar</button>
+                <input type="file" id="fileInput" class="file-input" accept="image/*">
+            </div>
+            <canvas id="sourceCanvas" width="800" height="600"></canvas>
+            <div class="flex-row" style="margin-top:8px;">
+                <span style="font-size:0.8rem; color:#94a3b8;">Haz clic en el canvas para extraer coordenadas</span>
+            </div>
+            <div style="margin-top: 10px;">
+                <label style="font-size:0.85rem;">🔧 Opciones de análisis</label>
+                <div class="flex-row">
+                    <label><input type="checkbox" id="optEdges" checked> Bordes</label>
+                    <label><input type="checkbox" id="optColors" checked> Colores</label>
+                    <label><input type="checkbox" id="optText" checked> Texto (simulado)</label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Panel derecho: generación y comandos -->
+        <div class="panel">
+            <h3>📤 Generación (JSON → Imagen)</h3>
+            <div class="btn-group">
+                <button class="btn success" id="renderBtn">🎨 Dibujar</button>
+                <button class="btn secondary" id="loadExampleBtn">📋 Ejemplo</button>
+                <button class="btn secondary" id="exportSVGBtn">⬇️ SVG</button>
+            </div>
+            <canvas id="targetCanvas" width="800" height="600"></canvas>
+            <textarea id="commandsInput" placeholder="Escribe comandos JSON aquí...">{
+  "commands": [
+    { "type": "rect", "x": 50, "y": 50, "width": 200, "height": 150, "fill": "#3b82f6", "stroke": "#ffffff" },
+    { "type": "circle", "cx": 400, "cy": 300, "r": 80, "fill": "#f59e0b", "stroke": "#000000" },
+    { "type": "line", "x1": 50, "y1": 400, "x2": 600, "y2": 100, "stroke": "#ef4444", "width": 4 },
+    { "type": "text", "x": 100, "y": 500, "content": "Hola geometría", "font": "24px sans-serif", "fill": "#ffffff" }
+  ]
+}</textarea>
+            <div style="margin-top: 8px;">
+                <label style="font-size:0.85rem;">📐 Añadir acotaciones automáticas</label>
+                <input type="checkbox" id="optDimensions" checked>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Resultados de análisis (JSON) -->
+    <div class="panel" style="width: 100%; max-width: 1200px; margin-top:20px;">
+        <h3>📊 Resultado del análisis (JSON)</h3>
+        <div class="json-output" id="analysisOutput">Esperando análisis...</div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. PLUGIN GEOMETRÍA (núcleo independiente)
+        // ============================================================
+        class GeometryPlugin {
+            constructor() {
+                // No necesita estado interno
+            }
+
+            // ---- ANÁLISIS: imagen → JSON ----
+            analyze(imageData, options = { edges: true, colors: true, text: true }) {
+                const canvas = document.createElement('canvas');
+                canvas.width = imageData.width;
+                canvas.height = imageData.height;
+                const ctx = canvas.getContext('2d');
+                ctx.putImageData(imageData, 0, 0);
+
+                const result = {
+                    width: imageData.width,
+                    height: imageData.height,
+                    objects: [],
+                    colors: [],
+                    text: [],
+                    lines: []
+                };
+
+                // 1. Extraer líneas y bordes (detección simple de contornos)
+                if (options.edges) {
+                    const edges = this.detectEdges(imageData);
+                    result.lines = edges.map(e => ({
+                        x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2,
+                        length: Math.hypot(e.x2 - e.x1, e.y2 - e.y1)
+                    }));
+                }
+
+                // 2. Extraer colores dominantes (cuantificación)
+                if (options.colors) {
+                    const colors = this.extractColors(imageData, 5);
+                    result.colors = colors.map(c => ({
+                        r: c.r, g: c.g, b: c.b,
+                        hex: `#${c.r.toString(16).padStart(2,'0')}${c.g.toString(16).padStart(2,'0')}${c.b.toString(16).padStart(2,'0')}`,
+                        percentage: c.percentage
+                    }));
+                }
+
+                // 3. Extraer texto (OCR simulado - placeholder)
+                if (options.text) {
+                    // En un caso real, aquí iría Tesseract.js o una API
+                    result.text = this.simulateOCR(imageData);
+                }
+
+                // 4. Detectar formas básicas (rectángulos, círculos)
+                const shapes = this.detectShapes(imageData);
+                result.objects = shapes;
+
+                return result;
+            }
+
+            // ---- DETECCIÓN DE BORDES (Sobel simplificado) ----
+            detectEdges(imageData) {
+                const { width, height, data } = imageData;
+                const gray = new Uint8Array(width * height);
+                for (let i = 0; i < data.length; i += 4) {
+                    gray[i / 4] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                }
+
+                // Gradiente Sobel
+                const gx = new Float32Array(width * height);
+                const gy = new Float32Array(width * height);
+                for (let y = 1; y < height - 1; y++) {
+                    for (let x = 1; x < width - 1; x++) {
+                        const idx = y * width + x;
+                        gx[idx] = -gray[(y - 1) * width + x - 1] + gray[(y - 1) * width + x + 1]
+                                  - 2 * gray[y * width + x - 1] + 2 * gray[y * width + x + 1]
+                                  - gray[(y + 1) * width + x - 1] + gray[(y + 1) * width + x + 1];
+                        gy[idx] = -gray[(y - 1) * width + x - 1] - 2 * gray[(y - 1) * width + x] - gray[(y - 1) * width + x + 1]
+                                  + gray[(y + 1) * width + x - 1] + 2 * gray[(y + 1) * width + x] + gray[(y + 1) * width + x + 1];
+                    }
+                }
+
+                // Umbral y extraer líneas (Hough simplificado)
+                const lines = [];
+                const threshold = 30;
+                for (let y = 0; y < height; y += 4) {
+                    for (let x = 0; x < width; x += 4) {
+                        const idx = y * width + x;
+                        const mag = Math.hypot(gx[idx], gy[idx]);
+                        if (mag > threshold) {
+                            // Buscar puntos vecinos para formar línea
+                            let dx = 0, dy = 0;
+                            if (Math.abs(gx[idx]) > Math.abs(gy[idx])) {
+                                dx = (gx[idx] > 0) ? 1 : -1;
+                            } else {
+                                dy = (gy[idx] > 0) ? 1 : -1;
+                            }
+                            // Seguir la línea hasta que el gradiente baje
+                            let x1 = x, y1 = y;
+                            let x2 = x, y2 = y;
+                            while (x1 > 0 && x1 < width && y1 > 0 && y1 < height && Math.hypot(gx[y1 * width + x1], gy[y1 * width + x1]) > threshold) {
+                                x1 += dx;
+                                y1 += dy;
+                            }
+                            while (x2 > 0 && x2 < width && y2 > 0 && y2 < height && Math.hypot(gx[y2 * width + x2], gy[y2 * width + x2]) > threshold) {
+                                x2 -= dx;
+                                y2 -= dy;
+                            }
+                            if (Math.hypot(x2 - x1, y2 - y1) > 20) {
+                                lines.push({ x1, y1, x2, y2 });
+                                // Saltar para no repetir
+                                x += 20;
+                            }
+                        }
+                    }
+                }
+                return lines.slice(0, 20); // limitar
+            }
+
+            // ---- EXTRACCIÓN DE COLORES (k-means simplificado) ----
+            extractColors(imageData, k = 5) {
+                const { data, width, height } = imageData;
+                const pixels = [];
+                for (let i = 0; i < data.length; i += 8) { // muestreo
+                    pixels.push([data[i], data[i + 1], data[i + 2]]);
+                }
+                // Inicializar centroides aleatorios
+                const centroids = [];
+                for (let i = 0; i < k; i++) {
+                    const idx = Math.floor(Math.random() * pixels.length);
+                    centroids.push([pixels[idx][0], pixels[idx][1], pixels[idx][2]]);
+                }
+                // 3 iteraciones
+                for (let iter = 0; iter < 3; iter++) {
+                    const clusters = Array.from({ length: k }, () => []);
+                    for (const p of pixels) {
+                        let minDist = Infinity;
+                        let cluster = 0;
+                        for (let i = 0; i < k; i++) {
+                            const d = Math.hypot(p[0] - centroids[i][0], p[1] - centroids[i][1], p[2] - centroids[i][2]);
+                            if (d < minDist) { minDist = d; cluster = i; }
+                        }
+                        clusters[cluster].push(p);
+                    }
+                    // Recalcular centroides
+                    for (let i = 0; i < k; i++) {
+                        if (clusters[i].length > 0) {
+                            const avg = clusters[i].reduce((acc, p) => [acc[0] + p[0], acc[1] + p[1], acc[2] + p[2]], [0, 0, 0]);
+                            centroids[i] = avg.map(v => v / clusters[i].length);
+                        }
+                    }
+                }
+                // Contar porcentajes
+                const total = pixels.length;
+                const counts = centroids.map(() => 0);
+                for (const p of pixels) {
+                    let minDist = Infinity;
+                    let cluster = 0;
+                    for (let i = 0; i < k; i++) {
+                        const d = Math.hypot(p[0] - centroids[i][0], p[1] - centroids[i][1], p[2] - centroids[i][2]);
+                        if (d < minDist) { minDist = d; cluster = i; }
+                    }
+                    counts[cluster]++;
+                }
+                return centroids.map((c, i) => ({
+                    r: Math.round(c[0]), g: Math.round(c[1]), b: Math.round(c[2]),
+                    percentage: Math.round(counts[i] / total * 100)
+                }));
+            }
+
+            // ---- OCR SIMULADO (placeholder) ----
+            simulateOCR(imageData) {
+                // En un caso real, usarías Tesseract.js o una API externa
+                // Aquí devolvemos texto ficticio basado en patrones de densidad
+                const { width, height, data } = imageData;
+                // Buscar regiones con alta variación (posible texto)
+                const regions = [];
+                for (let y = 0; y < height; y += 40) {
+                    for (let x = 0; x < width; x += 40) {
+                        let variance = 0;
+                        const sample = [];
+                        for (let dy = 0; dy < 20; dy++) {
+                            for (let dx = 0; dx < 20; dx++) {
+                                const idx = ((y + dy) * width + (x + dx)) * 4;
+                                if (idx + 2 < data.length) {
+                                    const gray = 0.299 * data[idx] + 0.587 * data[idx+1] + 0.114 * data[idx+2];
+                                    sample.push(gray);
+                                }
+                            }
+                        }
+                        if (sample.length > 0) {
+                            const mean = sample.reduce((a,b) => a+b, 0) / sample.length;
+                            variance = sample.reduce((a,b) => a + (b-mean)**2, 0) / sample.length;
+                        }
+                        if (variance > 500) {
+                            regions.push({ x, y, w: 40, h: 20, text: `Texto${regions.length+1}` });
+                        }
+                    }
+                }
+                return regions.map(r => ({
+                    text: r.text,
+                    x: r.x, y: r.y, width: r.w, height: r.h,
+                    confidence: 0.7
+                }));
+            }
+
+            // ---- DETECCIÓN DE FORMAS (rectángulos, círculos) ----
+            detectShapes(imageData) {
+                // Simplificación: buscar contornos mediante diferencia de bordes
+                const edges = this.detectEdges(imageData);
+                const shapes = [];
+                // Agrupar líneas por orientación para encontrar rectángulos
+                const horizontal = edges.filter(e => Math.abs(e.y2 - e.y1) < 10);
+                const vertical = edges.filter(e => Math.abs(e.x2 - e.x1) < 10);
+                // Buscar intersecciones (rectángulos)
+                for (const h of horizontal) {
+                    for (const v of vertical) {
+                        const x1 = Math.min(v.x1, v.x2);
+                        const x2 = Math.max(v.x1, v.x2);
+                        const y1 = Math.min(h.y1, h.y2);
+                        const y2 = Math.max(h.y1, h.y2);
+                        if (Math.abs(h.x1 - v.x1) < 10 && Math.abs(h.x2 - v.x2) < 10) {
+                            shapes.push({
+                                type: 'rectangle',
+                                x: x1, y: y1, width: x2 - x1, height: y2 - y1,
+                                confidence: 0.6
+                            });
+                            break;
+                        }
+                    }
+                }
+                // Buscar círculos (usando Hough Circle simplificado)
+                // (omitido por brevedad, pero sería similar)
+                return shapes.slice(0, 5);
+            }
+
+            // ---- GENERACIÓN: JSON → imagen ----
+            render(commands, canvas, options = { addDimensions: true }) {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                for (const cmd of commands) {
+                    switch (cmd.type) {
+                        case 'rect':
+                            ctx.fillStyle = cmd.fill || '#3b82f6';
+                            ctx.fillRect(cmd.x, cmd.y, cmd.width, cmd.height);
+                            if (cmd.stroke) {
+                                ctx.strokeStyle = cmd.stroke;
+                                ctx.lineWidth = cmd.strokeWidth || 2;
+                                ctx.strokeRect(cmd.x, cmd.y, cmd.width, cmd.height);
+                            }
+                            if (options.addDimensions) {
+                                this.drawDimension(ctx, cmd.x, cmd.y, cmd.x + cmd.width, cmd.y + cmd.height);
+                            }
+                            break;
+
+                        case 'circle':
+                            ctx.beginPath();
+                            ctx.arc(cmd.cx, cmd.cy, cmd.r, 0, Math.PI * 2);
+                            ctx.fillStyle = cmd.fill || '#f59e0b';
+                            ctx.fill();
+                            if (cmd.stroke) {
+                                ctx.strokeStyle = cmd.stroke;
+                                ctx.lineWidth = cmd.strokeWidth || 2;
+                                ctx.stroke();
+                            }
+                            if (options.addDimensions) {
+                                this.drawDimension(ctx, cmd.cx - cmd.r, cmd.cy, cmd.cx + cmd.r, cmd.cy);
+                            }
+                            break;
+
+                        case 'line':
+                            ctx.beginPath();
+                            ctx.moveTo(cmd.x1, cmd.y1);
+                            ctx.lineTo(cmd.x2, cmd.y2);
+                            ctx.strokeStyle = cmd.stroke || '#ef4444';
+                            ctx.lineWidth = cmd.width || 2;
+                            ctx.stroke();
+                            if (options.addDimensions) {
+                                this.drawDimension(ctx, cmd.x1, cmd.y1, cmd.x2, cmd.y2);
+                            }
+                            break;
+
+                        case 'text':
+                            ctx.font = cmd.font || '16px sans-serif';
+                            ctx.fillStyle = cmd.fill || '#ffffff';
+                            ctx.fillText(cmd.content, cmd.x, cmd.y);
+                            break;
+
+                        default:
+                            console.warn('Comando desconocido:', cmd.type);
+                    }
+                }
+            }
+
+            // ---- DIBUJAR ACOTACIONES (dimensiones) ----
+            drawDimension(ctx, x1, y1, x2, y2) {
+                const midX = (x1 + x2) / 2;
+                const midY = (y1 + y2) / 2;
+                const dist = Math.hypot(x2 - x1, y2 - y1);
+                if (dist < 20) return;
+                ctx.save();
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+                // Etiqueta de distancia
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#10b981';
+                ctx.font = '12px sans-serif';
+                ctx.fillText(`${Math.round(dist)}px`, midX + 10, midY - 10);
+                ctx.restore();
+            }
+        }
+
+        // ============================================================
+        // 2. INTEGRACIÓN CON LA UI (independiente del plugin)
+        // ============================================================
+        const geometry = new GeometryPlugin();
+
+        // Elementos DOM
+        const sourceCanvas = document.getElementById('sourceCanvas');
+        const targetCanvas = document.getElementById('targetCanvas');
+        const ctxSource = sourceCanvas.getContext('2d');
+        const ctxTarget = targetCanvas.getContext('2d');
+        const fileInput = document.getElementById('fileInput');
+        const loadImageBtn = document.getElementById('loadImageBtn');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const clearCanvasBtn = document.getElementById('clearCanvasBtn');
+        const renderBtn = document.getElementById('renderBtn');
+        const loadExampleBtn = document.getElementById('loadExampleBtn');
+        const exportSVGBtn = document.getElementById('exportSVGBtn');
+        const commandsInput = document.getElementById('commandsInput');
+        const analysisOutput = document.getElementById('analysisOutput');
+        const optEdges = document.getElementById('optEdges');
+        const optColors = document.getElementById('optColors');
+        const optText = document.getElementById('optText');
+        const optDimensions = document.getElementById('optDimensions');
+
+        let currentImageData = null;
+
+        // Cargar imagen
+        loadImageBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    ctxSource.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+                    ctxSource.drawImage(img, 0, 0, sourceCanvas.width, sourceCanvas.height);
+                    currentImageData = ctxSource.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+                    analysisOutput.textContent = '📸 Imagen cargada. Haz clic en "Analizar".';
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // Análisis
+        analyzeBtn.addEventListener('click', () => {
+            if (!currentImageData) {
+                alert('Primero carga una imagen.');
+                return;
+            }
+            const options = {
+                edges: optEdges.checked,
+                colors: optColors.checked,
+                text: optText.checked
+            };
+            const result = geometry.analyze(currentImageData, options);
+            analysisOutput.textContent = JSON.stringify(result, null, 2);
+        });
+
+        // Limpiar canvas
+        clearCanvasBtn.addEventListener('click', () => {
+            ctxSource.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+            currentImageData = null;
+            analysisOutput.textContent = 'Esperando imagen...';
+        });
+
+        // Renderizar
+        renderBtn.addEventListener('click', () => {
+            try {
+                const commands = JSON.parse(commandsInput.value).commands;
+                geometry.render(commands, targetCanvas, {
+                    addDimensions: optDimensions.checked
+                });
+            } catch (e) {
+                alert('Error al parsear JSON: ' + e.message);
+            }
+        });
+
+        // Cargar ejemplo
+        loadExampleBtn.addEventListener('click', () => {
+            commandsInput.value = `{
+  "commands": [
+    { "type": "rect", "x": 80, "y": 80, "width": 240, "height": 160, "fill": "#3b82f6", "stroke": "#ffffff", "strokeWidth": 3 },
+    { "type": "circle", "cx": 400, "cy": 200, "r": 90, "fill": "#f59e0b", "stroke": "#ffffff", "strokeWidth": 3 },
+    { "type": "line", "x1": 80, "y1": 400, "x2": 600, "y2": 100, "stroke": "#ef4444", "width": 6 },
+    { "type": "text", "x": 150, "y": 500, "content": "Geometría con acotaciones", "font": "28px sans-serif", "fill": "#10b981" }
+  ]
+}`;
+            renderBtn.click();
+        });
+
+        // Exportar SVG (simplificado)
+        exportSVGBtn.addEventListener('click', () => {
+            const canvas = targetCanvas;
+            const dataURL = canvas.toDataURL('image/png');
+            const link = document.createElement('a');
+            link.download = 'geometria.png';
+            link.href = dataURL;
+            link.click();
+        });
+
+        // Interacción: clic en canvas para obtener coordenadas
+        sourceCanvas.addEventListener('click', (e) => {
+            const rect = sourceCanvas.getBoundingClientRect();
+            const scaleX = sourceCanvas.width / rect.width;
+            const scaleY = sourceCanvas.height / rect.height;
+            const x = Math.round((e.clientX - rect.left) * scaleX);
+            const y = Math.round((e.clientY - rect.top) * scaleY);
+            analysisOutput.textContent = `📌 Coordenadas: (${x}, ${y})`;
+        });
+
+        // Inicializar con ejemplo
+        window.addEventListener('load', () => {
+            loadExampleBtn.click();
+            // Cargar imagen de ejemplo (una imagen de prueba por defecto)
+            const img = new Image();
+            img.onload = () => {
+                ctxSource.drawImage(img, 0, 0, sourceCanvas.width, sourceCanvas.height);
+                currentImageData = ctxSource.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+                analysisOutput.textContent = '📸 Imagen de ejemplo cargada. Usa "Analizar".';
+            };
+            img.src = 'data:image/svg+xml;base64,' + btoa(`
+                <svg xmlns="http://www.w3.org/2000/svg" width="800" height="600">
+                    <rect width="800" height="600" fill="#1e293b"/>
+                    <circle cx="400" cy="300" r="150" fill="#3b82f6" stroke="#ffffff" stroke-width="4"/>
+                    <rect x="200" y="100" width="200" height="200" fill="#f59e0b" stroke="#ffffff" stroke-width="4"/>
+                    <line x1="100" y1="500" x2="700" y2="100" stroke="#ef4444" stroke-width="8"/>
+                    <text x="250" y="550" font-family="sans-serif" font-size="40" fill="#10b981">Geometría MVP</text>
+                </svg>
+            `);
+        });
+
+        console.log('🧠 Plugin Geometría MVP cargado. Usa geometry.analyze() y geometry.render()');
+    </script>
+
+</body>
+</html>
